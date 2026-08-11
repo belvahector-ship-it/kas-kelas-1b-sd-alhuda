@@ -472,6 +472,40 @@ tfoot td.sticky-l { background: var(--yellow); }
 .tx__meta { font-size: var(--fs-xs); color: var(--ink-mute); }
 .tx__amt { font-family: var(--font-display); font-size: 1rem; white-space: nowrap; }
 
+/* Tombol ubah/hapus per transaksi — hanya muncul setelah bendahara login.
+   Disembunyikan lewat CSS supaya tampilan pembaca biasa tetap bersih; yang
+   benar-benar menahan penulisan tetap izin Editor di spreadsheet (CP-03). */
+.tx__act { display: none; flex: none; gap: .35rem; }
+body.is-editor .tx__act { display: flex; }
+.txbtn {
+  width: 38px; height: 38px; display: grid; place-items: center;
+  border: 2px solid var(--ink); background: var(--paper);
+  box-shadow: 2px 2px 0 var(--ink); cursor: pointer; font-size: .95rem;
+  transition: transform var(--dur-fast) var(--ease-out), background var(--dur-fast) var(--ease-out);
+}
+.txbtn:hover  { transform: translate(-2px, -2px); box-shadow: 4px 4px 0 var(--ink); }
+.txbtn:active { transform: translate(1px, 1px);   box-shadow: 1px 1px 0 var(--ink); }
+.txbtn--edit:hover { background: var(--cyan); }
+.txbtn--del:hover  { background: var(--pink); }
+.tx.is-busy { opacity: .55; pointer-events: none; }
+
+/* Di layar sempit, dua tombol tambahan menghimpit keterangan sampai tinggal
+   sekolom huruf. Turunkan tombolnya ke baris sendiri — hanya dalam mode edit,
+   supaya tampilan pembaca biasa tidak ikut berubah. */
+@media (max-width: 560px) {
+  body.is-editor .tx { flex-wrap: wrap; }
+  /* Basis 200px sengaja dibuat lebar: itu yang memaksa nominal turun ke baris
+     kedua, sehingga keterangan tetap punya ruang baca di baris pertama. */
+  body.is-editor .tx__body { flex: 1 1 200px; }
+  body.is-editor .tx__act  { flex: none; margin-left: auto; }
+}
+
+.modal__box--sm { max-width: 460px; }
+.modal__sub { font-size: var(--fs-xs); color: var(--ink-mute); margin-bottom: var(--s4); }
+.modal__acts { display: flex; flex-wrap: wrap; gap: var(--s3); }
+.modal__acts .btn { flex: 1 1 auto; }
+.modal__acts #btnTxDelete { flex: 1 1 100%; }
+
 /* form */
 .form { display: grid; gap: var(--s3); }
 .field { display: grid; gap: .3rem; }

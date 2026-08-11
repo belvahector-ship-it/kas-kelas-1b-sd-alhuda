@@ -33,7 +33,13 @@ const rupiah  = n => 'Rp' + Number(n || 0).toLocaleString('id-ID');
 const ringkas = n => n >= 1e6 ? (n / 1e6).toFixed(n % 1e6 === 0 ? 0 : 1) + ' jt'
                : n >= 1e3 ? Math.round(n / 1e3) + ' rb' : String(n);
 
-function colLetter(i) {                 // 0 → A, 3 → D, 26 → AA
+/* Keterangan diketik manusia dan ikut masuk ke atribut HTML, jadi kutip pun
+   harus ikut dijinakkan — bukan hanya "<". */
+const esc = s => String(s == null ? '' : s)
+  .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+  .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+
+function colLetter(i) {              // 0 → A, 3 → D, 26 → AA
   let s = '';
   for (i += 1; i > 0; i = Math.floor((i - 1) / 26)) s = String.fromCharCode(65 + (i - 1) % 26) + s;
   return s;
@@ -334,7 +340,7 @@ function renderTableHead() {
   $('#theadRow').innerHTML =
     `<th class="sticky-l" scope="col">Nama Siswa</th>`
   + state.bulan.map(b => `<th scope="col">${b.slice(0, 3)}</th>`).join('')
-  + `<th scope="col">Lunas</th><th scope="col">Tunggakan</th>`;
+  + `<th scope="col">Lunas</th><th scope="col">Status</th>`;
 }
 
 function renderTableBody() {
@@ -389,16 +395,22 @@ function renderSpend(st) {
     list.innerHTML = '<div class="card"><b>Belum ada pengeluaran tercatat.</b></div>';
   } else {
     list.innerHTML = state.pengeluaran.map((p, i) => `
-      <div class="tx reveal" style="--d:${Math.min(i, 10) * 60}ms">
+      <div class="tx reveal" style="--d:${Math.min(i, 10) * 60}ms" data-row="${p.row}">
         <div class="tx__date">
           <span class="tx__d">${p.tanggal || '–'}</span>
           <span class="tx__m">${NAMA_BULAN_PENDEK[p.bulan.toLowerCase()] || p.bulan.slice(0, 3).toUpperCase()}</span>
         </div>
         <div class="tx__body">
-          <div class="tx__title">${p.keterangan.replace(/</g, '&lt;')}</div>
+          <div class="tx__title">${esc(p.keterangan)}</div>
           <div class="tx__meta">Baris ${p.row} di sheet REKAP KAS</div>
         </div>
         <div class="tx__amt">−${rupiah(p.jumlah)}</div>
+        <div class="tx__act">
+          <button type="button" class="txbtn txbtn--edit" data-act="edit" data-row="${p.row}"
+                  aria-label="Ubah pengeluaran ${esc(p.keterangan)}" title="Ubah">✏️</button>
+          <button type="button" class="txbtn txbtn--del" data-act="del" data-row="${p.row}"
+                  aria-label="Hapus pengeluaran ${esc(p.keterangan)}" title="Hapus">🗑️</button>
+        </div>
       </div>`).join('');
   }
   $('#txTotal').textContent = rupiah(st.keluar);
@@ -517,7 +529,8 @@ async function onToken(resp) {
   $('#formLocked').hidden = true;
   $('#formSpend').hidden  = false;
   $('#editHint').hidden   = false;
-  toast('Mode edit aktif. Klik sel bulan untuk mengubah status pembayaran.', 'ok', 6000);
+  toast('Mode edit aktif. Klik sel bulan untuk mengubah status pembayaran, '
+      + 'atau tombol ✏️ / 🗑️ pada kartu pengeluaran untuk mengubah dan menghapusnya.', 'ok', 7000);
 }
 
 function logout() {
@@ -525,6 +538,7 @@ function logout() {
     try { google.accounts.oauth2.revoke(state.token, () => {}); } catch (e) {}
   }
   state.token = null; state.user = null;
+  closeTxModal();
   document.body.classList.remove('is-editor');
   $('#whoami').textContent = '';
   $('#formLocked').hidden = false;
@@ -537,6 +551,15 @@ function logout() {
    6. TULIS KE SPREADSHEET
    ========================================================================= */
 
+/* Pesan error yang bisa ditindaklanjuti, bukan sekadar kode angka. */
+async function sheetError(res) {
+  const body = await res.text().catch(() => '');
+  if (res.status === 401) { state.token = null; return new Error('Sesi login kedaluwarsa. Klik Mode Edit lagi.'); }
+  if (res.status === 403) return new Error('Akun ini tidak punya izin Editor di spreadsheet, atau Google Sheets API belum di-enable.');
+  if (res.status === 404) return new Error('Spreadsheet atau nama sheet tidak ditemukan. Cek SHEET_ID dan nama tab di config.js.');
+  return new Error(`Gagal menyimpan (HTTP ${res.status}). ${body.slice(0, 140)}`);
+}
+
 async function writeRange(range, values) {
   const url = `https://sheets.googleapis.com/v4/spreadsheets/${CFG.SHEET_ID}`
             + `/values/${encodeURIComponent(range)}?valueInputOption=RAW`;
@@ -546,13 +569,55 @@ async function writeRange(range, values) {
     body: JSON.stringify({ values }),
   });
   if (res.ok) return res.json();
+  throw await sheetError(res);
+}
 
-  // Pesan error yang bisa ditindaklanjuti, bukan sekadar kode angka.
-  const body = await res.text().catch(() => '');
-  if (res.status === 401) { state.token = null; throw new Error('Sesi login kedaluwarsa. Klik Mode Edit lagi.'); }
-  if (res.status === 403) throw new Error('Akun ini tidak punya izin Editor di spreadsheet, atau Google Sheets API belum di-enable.');
-  if (res.status === 404) throw new Error('Spreadsheet atau nama sheet tidak ditemukan. Cek SHEET_ID dan nama tab di config.js.');
-  throw new Error(`Gagal menyimpan (HTTP ${res.status}). ${body.slice(0, 140)}`);
+/* Beberapa rentang sekaligus dalam satu permintaan — dipakai untuk menghitung
+   ulang kolom kumulatif tanpa membanjiri API dengan puluhan PUT. */
+async function writeRanges(data) {
+  if (!data.length) return null;
+  const url = `https://sheets.googleapis.com/v4/spreadsheets/${CFG.SHEET_ID}/values:batchUpdate`;
+  const res = await fetch(url, {
+    method: 'POST',
+    headers: { Authorization: 'Bearer ' + state.token, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ valueInputOption: 'RAW', data }),
+  });
+  if (res.ok) return res.json();
+  throw await sheetError(res);
+}
+
+/* Kolom H (kumulatif) dan I (sisa saldo) di sheet bersifat berantai: mengubah
+   atau menghapus satu baris membuat semua baris di bawahnya salah. Karena itu
+   setiap penulisan pengeluaran selalu diikuti hitung ulang seluruh kolom itu.
+   Kegagalan di sini tidak membatalkan operasi utama — angka di halaman sudah
+   benar (dihitung ulang dari data mentah), yang meleset hanya kolom bantu di
+   spreadsheet. Jadi cukup diperingatkan, bukan dilempar. */
+async function recalcKumulatif() {
+  const masuk = stats().masuk;
+  let run = 0;
+  const data = [...state.pengeluaran].sort((a, b) => a.row - b.row).map(p => {
+    run += p.jumlah;
+    return { range: `'${CFG.SHEET_KAS}'!H${p.row}:I${p.row}`, values: [[run, masuk - run]] };
+  });
+  try {
+    await writeRanges(data);
+  } catch (err) {
+    console.warn('[kas] gagal menghitung ulang kolom kumulatif:', err.message);
+    toast('Data tersimpan, tapi kolom kumulatif di sheet gagal diperbarui: ' + err.message, 'info', 7000);
+  }
+}
+
+/* Penjaga bersama untuk semua aksi tulis pengeluaran. Nomor baris yang dipakai
+   berasal dari pembacaan sheet; kalau halaman sedang memakai snapshot, nomor itu
+   bisa sudah basi dan penulisan akan menimpa baris yang salah. */
+function canWriteSpend() {
+  if (!document.body.classList.contains('is-editor')) return false;
+  if (state.source !== 'live') {
+    toast('Halaman sedang memakai data cadangan, jadi nomor barisnya belum tentu cocok. '
+        + 'Muat ulang halaman sampai data terbaca langsung dari Google Sheet.', 'err', 8000);
+    return false;
+  }
+  return true;
 }
 
 async function toggleCell(btn) {
@@ -600,6 +665,7 @@ async function toggleCell(btn) {
 
 async function addSpend(e) {
   e.preventDefault();
+  if (!canWriteSpend()) return;
   const btn = $('#btnSaveSpend');
   const bulan = $('#fBulan').value;
   const tanggal = Number($('#fTanggal').value);
@@ -626,9 +692,12 @@ async function addSpend(e) {
     await writeRange(`'${CFG.SHEET_KAS}'!B${row}:I${row}`,
                      [[bulan, '', '', tanggal, jumlah, ket, kumulatif, net]]);
     state.pengeluaran.push({ bulan, tanggal, jumlah, keterangan: ket, row });
-    state.nextKasRow = row + 1;
+    state.nextKasRow = nextFreeKasRow();
     renderSpend(stats());
     refreshNumbers();
+    // Baris baru bisa saja mengisi lubang bekas penghapusan di tengah, jadi
+    // kolom kumulatif di bawahnya perlu disusun ulang.
+    await recalcKumulatif();
     e.target.reset();
     $('#fBulan').value = state.bulan[state.elapsed - 1].charAt(0)
                        + state.bulan[state.elapsed - 1].slice(1).toLowerCase();
@@ -637,6 +706,122 @@ async function addSpend(e) {
     toast(err.message, 'err', 8000);
   } finally {
     btn.disabled = false; btn.textContent = 'Simpan Ke Spreadsheet';
+  }
+}
+
+/* Baris kosong pertama di sheet REKAP KAS. Menghapus sebuah pengeluaran hanya
+   mengosongkan barisnya, bukan menggeser baris di bawahnya (menggeser berarti
+   semua nomor baris yang sedang dipegang halaman jadi salah). Lubang itu
+   dipakai lagi oleh pencatatan berikutnya. */
+function nextFreeKasRow() {
+  const taken = new Set(state.pengeluaran.map(p => p.row));
+  let r = CFG.ROW_START_KAS;
+  while (taken.has(r)) r++;
+  return r;
+}
+
+/* ---------- ubah & hapus pengeluaran ---------- */
+
+let editingRow = null;
+
+function closeTxModal() {
+  $('#txModal').removeAttribute('open');
+  editingRow = null;
+}
+
+function openTxModal(row) {
+  const p = state.pengeluaran.find(x => x.row === row);
+  if (!p) return;
+  editingRow = row;
+
+  const sel = $('#fEBulan');
+  sel.innerHTML = state.bulan
+    .map(b => `<option value="${b.charAt(0) + b.slice(1).toLowerCase()}">${b}</option>`)
+    .join('');
+  // Bulan di sheet ditulis bebas ("Juli", "JULI", "juli"), jadi cocokkan longgar.
+  const match = state.bulan.find(b => b.toLowerCase() === String(p.bulan).toLowerCase());
+  sel.value = match ? match.charAt(0) + match.slice(1).toLowerCase() : sel.options[0].value;
+
+  $('#fETanggal').value = p.tanggal || '';
+  $('#fEJumlah').value  = p.jumlah;
+  $('#fEKet').value     = p.keterangan === 'Tanpa keterangan' ? '' : p.keterangan;
+  $('#txModalRow').textContent = `Baris ${p.row} di sheet ${CFG.SHEET_KAS}`;
+
+  $('#txModal').setAttribute('open', '');
+  setTimeout(() => $('#fETanggal').focus(), 60);
+}
+
+function busyTx(row, on) {
+  const card = $(`#txList .tx[data-row="${row}"]`);
+  if (card) card.classList.toggle('is-busy', on);
+}
+
+async function saveTxEdit(e) {
+  e.preventDefault();
+  if (editingRow === null) return;
+  if (!canWriteSpend()) return;
+
+  const row = editingRow;
+  const p   = state.pengeluaran.find(x => x.row === row);
+  if (!p) return closeTxModal();
+
+  const bulan   = $('#fEBulan').value;
+  const tanggal = Number($('#fETanggal').value);
+  const jumlah  = Number($('#fEJumlah').value);
+  const ket     = $('#fEKet').value.trim();
+
+  if (!(tanggal >= 1 && tanggal <= 31)) return toast('Tanggal harus 1–31.', 'err');
+  if (!(jumlah > 0))                    return toast('Nominal harus lebih dari 0.', 'err');
+  if (!ket)                             return toast('Keterangan wajib diisi.', 'err');
+
+  const btn = $('#btnTxSave');
+  btn.disabled = true; btn.textContent = 'Menyimpan…';
+  busyTx(row, true);
+
+  // Salinan nilai lama: kalau penulisan gagal, state harus kembali persis.
+  const before = { bulan: p.bulan, tanggal: p.tanggal, jumlah: p.jumlah, keterangan: p.keterangan };
+  try {
+    // B..G saja — H & I (kumulatif, sisa saldo) ditulis oleh recalcKumulatif.
+    await writeRange(`'${CFG.SHEET_KAS}'!B${row}:G${row}`,
+                     [[bulan, '', '', tanggal, jumlah, ket]]);
+    Object.assign(p, { bulan, tanggal, jumlah, keterangan: ket });
+    renderSpend(stats());
+    refreshNumbers();
+    closeTxModal();
+    toast(`Pengeluaran baris ${row} diperbarui.`, 'ok');
+    await recalcKumulatif();
+  } catch (err) {
+    Object.assign(p, before);
+    toast(err.message, 'err', 8000);
+  } finally {
+    btn.disabled = false; btn.textContent = 'Simpan Perubahan';
+    busyTx(row, false);
+  }
+}
+
+async function deleteTx(row) {
+  if (!canWriteSpend()) return;
+  const idx = state.pengeluaran.findIndex(x => x.row === row);
+  if (idx < 0) return;
+  const p = state.pengeluaran[idx];
+
+  if (!confirm(`Hapus pengeluaran ini dari spreadsheet?\n\n`
+             + `${p.keterangan}\n${rupiah(p.jumlah)} · ${p.tanggal} ${p.bulan}\n\n`
+             + `Baris ${row} akan dikosongkan dan tidak bisa dibatalkan dari halaman ini.`)) return;
+
+  busyTx(row, true);
+  try {
+    await writeRange(`'${CFG.SHEET_KAS}'!B${row}:I${row}`, [['', '', '', '', '', '', '', '']]);
+    state.pengeluaran.splice(idx, 1);
+    state.nextKasRow = nextFreeKasRow();
+    renderSpend(stats());
+    refreshNumbers();
+    if (editingRow === row) closeTxModal();
+    toast(`Pengeluaran ${rupiah(p.jumlah)} dihapus.`, 'ok');
+    await recalcKumulatif();
+  } catch (err) {
+    busyTx(row, false);
+    toast(err.message, 'err', 8000);
   }
 }
 
@@ -653,8 +838,26 @@ function bindEvents() {
     if (e.target.id === 'setupModal') $('#setupModal').removeAttribute('open');
   });
   addEventListener('keydown', e => {
-    if (e.key === 'Escape') $('#setupModal').removeAttribute('open');
+    if (e.key !== 'Escape') return;
+    $('#setupModal').removeAttribute('open');
+    closeTxModal();
   });
+
+  // Ubah / hapus pengeluaran. Kartunya di-render ulang tiap kali data berubah,
+  // jadi listener-nya menempel di wadahnya.
+  $('#txList').addEventListener('click', e => {
+    const btn = e.target.closest('.txbtn');
+    if (!btn) return;
+    const row = Number(btn.dataset.row);
+    if (btn.dataset.act === 'edit') openTxModal(row);
+    else if (btn.dataset.act === 'del') deleteTx(row);
+  });
+  $('#formTxEdit').addEventListener('submit', saveTxEdit);
+  $('#btnTxCancel').addEventListener('click', closeTxModal);
+  $('#btnTxDelete').addEventListener('click', () => {
+    if (editingRow !== null) deleteTx(editingRow);
+  });
+  $('#txModal').addEventListener('click', e => { if (e.target.id === 'txModal') closeTxModal(); });
 
   let t;
   $('#q').addEventListener('input', e => {

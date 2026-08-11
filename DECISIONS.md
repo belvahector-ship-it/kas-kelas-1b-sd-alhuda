@@ -347,6 +347,36 @@ dirancang untuk publik.
 
 ---
 
+## 2026-08-11 · CP-11 — Ubah & hapus pengeluaran dari halaman
+
+**Keputusan:** setiap kartu pengeluaran mendapat tombol ✏️ dan 🗑️ yang hanya muncul setelah
+bendahara login. Ubah membuka modal berisi bulan, tanggal, nominal, dan keterangan; hapus
+meminta konfirmasi lalu **mengosongkan** baris `B:I` di sheet `REKAP KAS` — bukan menghapus
+barisnya.
+
+**Alasan:** menghapus baris betulan akan menggeser semua baris di bawahnya, sedangkan seluruh
+aplikasi memegang nomor baris (`s.row`, `p.row`, `nextKasRow`) sebagai identitas satu-satunya.
+Sekali bergeser, tombol centang di tabel iuran pun ikut menulis ke baris yang salah.
+Mengosongkan baris membuat nomor tetap stabil; lubang yang tertinggal dipakai lagi oleh
+pencatatan berikutnya lewat `nextFreeKasRow()`.
+
+**Konsekuensi / yang jadi terbatas:**
+- Kolom `H` (kumulatif) dan `I` (sisa saldo) bersifat berantai, jadi setiap tambah/ubah/hapus
+  diikuti `recalcKumulatif()` yang menulis ulang kedua kolom itu untuk semua baris dalam satu
+  permintaan `values:batchUpdate`. Kalau langkah ini gagal, operasi utamanya **tidak**
+  dibatalkan — angka di halaman tetap benar karena selalu dihitung ulang dari data mentah
+  (CP-01); yang meleset hanya kolom bantu di spreadsheet, dan penggunanya diberi tahu.
+- Ubah dan hapus **ditolak saat halaman sedang memakai snapshot** (`canWriteSpend()`). Nomor
+  baris dari data cadangan bisa sudah basi, dan menulis ke baris yang salah jauh lebih buruk
+  daripada menyuruh pengguna memuat ulang halaman.
+- Tidak ada undo. Konfirmasi hapus menampilkan keterangan, nominal, dan tanggalnya supaya
+  yang dihapus terbaca dulu sebelum disetujui.
+- Ditemukan sambil mengerjakan ini: `step="500"` pada input nominal membuat browser **menolak
+  angka yang bukan kelipatan 500 + 1** — 60.000 pun tertolak diam-diam di form pencatatan yang
+  sudah ada. Diubah jadi `step="1"` di kedua form.
+
+---
+
 ## Cara menambah entri baru
 
 ```markdown

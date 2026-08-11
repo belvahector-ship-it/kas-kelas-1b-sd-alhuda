@@ -81,6 +81,11 @@ Kelas 1B SD Islam Al Huda (unsafe)**. Setelah masuk, badge hijau muncul di kanan
 
 - **Klik sel bulan** di tabel untuk mengubah lunas ⇄ belum — langsung tersimpan ke spreadsheet.
 - **Isi form "Catat Pengeluaran"** untuk menambah baris di sheet `REKAP KAS`.
+- **Tombol ✏️ pada kartu pengeluaran** untuk mengubah bulan, tanggal, nominal, atau
+  keterangannya. **Tombol 🗑️** untuk menghapus — ada konfirmasi lebih dulu, dan **tidak ada
+  undo**. Kolom kumulatif & sisa saldo di sheet dihitung ulang otomatis setiap kali.
+- Kedua tombol itu hanya muncul setelah login, dan **mati kalau halaman sedang memakai data
+  cadangan** — nomor baris dari snapshot bisa sudah basi. Muat ulang halaman dulu.
 - Klik **Keluar** kalau selesai. Token tidak disimpan di browser.
 
 **Kalau menyimpan gagal dengan `403`:** akun `rahmapujirahayu309@gmail.com` belum punya
@@ -132,6 +137,8 @@ tidak memakainya sama sekali; hanya Client ID yang dipakai, dan Client ID memang
 - Klik **🔐 Mode Edit** → pilih akun Google → badge hijau muncul di kanan atas.
 - **Klik sel bulan** pada tabel untuk mengubah lunas ⇄ belum. Langsung tersimpan.
 - **Isi form "Catat Pengeluaran"** untuk menambah baris baru di sheet `REKAP KAS`.
+- **✏️ / 🗑️ pada kartu pengeluaran** untuk mengubah atau menghapusnya. Menghapus hanya
+  **mengosongkan** barisnya di sheet, tidak menggeser baris lain — lihat `DECISIONS.md` CP-11.
 - Klik **Keluar** kalau sudah selesai. Token dibuang, tidak disimpan di browser.
 
 ### Soal keamanan — penting
