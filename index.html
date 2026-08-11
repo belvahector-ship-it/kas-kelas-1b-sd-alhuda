@@ -22,7 +22,12 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Archivo+Black&family=Space+Grotesk:wght@400;500;600;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="assets/css/style.css">
+<!-- ?v=… WAJIB dinaikkan setiap kali app.js atau style.css diubah.
+     GitHub Pages menyuruh browser menyimpan aset ini di cache, jadi tanpa nomor
+     versi pengunjung bisa tetap menjalankan JavaScript lama berjam-jam setelah
+     deploy — persis yang terjadi 11 Agu 2026: HTML-nya baru, JS-nya lama, dan
+     tombol edit/hapus tidak pernah muncul. Lihat DECISIONS.md CP-12. -->
+<link rel="stylesheet" href="assets/css/style.css?v=20260811a">
 </head>
 <body>
 
@@ -422,7 +427,7 @@
 </div>
 
 <script src="https://accounts.google.com/gsi/client" async defer></script>
-<script src="assets/js/config.js"></script>
-<script src="assets/js/app.js"></script>
+<script src="assets/js/config.js?v=20260811a"></script>
+<script src="assets/js/app.js?v=20260811a"></script>
 </body>
 </html>

@@ -377,6 +377,30 @@ pencatatan berikutnya lewat `nextFreeKasRow()`.
 
 ---
 
+## 2026-08-11 · CP-12 — Nomor versi pada URL aset (`?v=…`)
+
+**Keputusan:** `style.css`, `config.js`, dan `app.js` dipanggil dengan query versi,
+misalnya `assets/js/app.js?v=20260811a`. Nomornya **wajib dinaikkan setiap kali salah satu
+file itu diubah**.
+
+**Alasan:** setelah CP-11 di-deploy, tombol edit/hapus tidak muncul sama sekali di
+`kas-alhuda.my.id`. Penyebabnya bukan kodenya — `app.js` di server sudah benar dan berisi
+`deleteTx`, tapi browser masih **menjalankan versi lama dari cache**. Buktinya: HTML yang
+tampil sudah baru (`#txModal` ada di DOM), sementara kartu pengeluaran yang ter-render tidak
+punya `data-row` maupun `.tx__act`, dan `performance.getEntriesByType('resource')` mencatat
+`app.js transferSize = 0`. GitHub Pages memang menyuruh browser menyimpan aset statis, dan
+`index.html` diperbarui lebih dulu daripada aset yang dirujuknya — kombinasi yang menghasilkan
+halaman "setengah baru" yang membingungkan.
+
+**Konsekuensi / yang jadi terbatas:**
+- Ada satu langkah manual yang mudah terlupa. Kalau suatu saat tombol atau perbaikan baru
+  "tidak muncul padahal sudah di-push", **inilah tersangka pertama** — cek `?v=` sudah naik
+  atau belum, sebelum mencurigai kodenya.
+- Ctrl+Shift+R hanya menolong orang yang tahu caranya. Wali murid tidak, jadi masalah ini
+  harus diselesaikan di sisi kode, bukan lewat instruksi ke pengguna.
+
+---
+
 ## Cara menambah entri baru
 
 ```markdown
