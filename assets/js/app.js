@@ -495,10 +495,23 @@ function login() {
       client_id: CFG.OAUTH_CLIENT_ID,
       scope: SCOPES,
       callback: onToken,
-      error_callback: e => toast('Login dibatalkan atau gagal: ' + (e?.type || 'unknown'), 'err'),
+      error_callback: e => {
+        const message = e?.type === 'popup_closed'
+          ? 'Jendela login Google ditutup sebelum selesai. Coba lagi dan tunggu sampai kembali ke halaman ini.'
+          : e?.type === 'popup_failed_to_open'
+            ? 'Jendela login Google tidak bisa dibuka. Izinkan pop-up untuk situs ini, lalu coba lagi.'
+            : 'Login Google gagal: ' + (e?.type || 'unknown');
+        toast(message, 'err', 6000);
+      },
     });
   }
-  tokenClient.requestAccessToken({ prompt: state.token ? '' : 'consent' });
+  const admins = (CFG.ADMIN_EMAILS || []).map(email => String(email).trim()).filter(Boolean);
+  tokenClient.requestAccessToken({
+    // Use the configured account when there is a single admin, and ask Google
+    // to show consent only the first time this app requests these scopes.
+    login_hint: admins.length === 1 ? admins[0] : undefined,
+    prompt: '',
+  });
 }
 
 async function onToken(resp) {
